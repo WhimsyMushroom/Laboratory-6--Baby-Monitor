@@ -1,0 +1,21 @@
+# ESP-IDF / PlatformIO generated files
+ESP32_Firmware/build/
+ESP32_Firmware/.pio/
+ESP32_Firmware/sdkconfig
+ESP32_Firmware/sdkconfig.old
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+secrets.h
+secrets.json
+credentials.h
+
+# Python generated files
+__pycache__/
+*.pyc
+
+# Operating system files
+.DS_Store
+Thumbs.db

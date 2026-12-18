@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🍼 Smart IoT Baby Monitor (ESP32-S3 + Edge Impulse + ESP RainMaker)
+#  Smart IoT Baby Monitor (ESP32-S3 + Edge Impulse + ESP RainMaker)
 
 [![Platform](https://img.shields.io/badge/Platform-ESP32--S3-blue?logo=espressif)](https://www.espressif.com/en/products/socs/esp32-s3)
 [![Framework](https://img.shields.io/badge/Framework-ESP--IDF%20%7C%20PlatformIO-orange?logo=platformio)](https://platformio.org/)
@@ -14,7 +14,7 @@
 
 ---
 
-## 📋 Overview
+##  Overview
 
 This project implements an **Edge AI-powered Smart Baby Monitor** on the **ESP32-S3** microcontroller. It continuously captures ambient audio using an **INMP441 I2S MEMS microphone**, pre-processes the audio stream with **ESP-SkaiNet Audio Front-End (AFE)**, and runs an on-device **TensorFlow Lite Micro** model generated via **Edge Impulse** to classify whether a baby is crying (`crying`) or if the sound is background noise (`noise`).
 
@@ -22,7 +22,7 @@ When a crying event is detected, the ESP32-S3 updates its device state on **ESP 
 
 ---
 
-## ✨ Key Features
+##  Key Features
 
 - **On-Device TinyML Inference**: Real-time 16 kHz audio classification (`crying` vs. `noise`) using an Edge Impulse quantized (`int8`) model—no cloud audio streaming required.
 - **Audio Front-End (AFE) Pre-processing**: Uses `ESP-SkaiNet` (`AFE_TYPE_VC`, `AFE_MODE_LOW_COST`) for noise suppression and normalization.
@@ -35,7 +35,7 @@ When a crying event is detected, the ESP32-S3 updates its device state on **ESP 
 
 ---
 
-## 🛠️ Hardware & Circuit Diagram
+##  Hardware & Circuit Diagram
 
 ### Components
 - **ESP32-S3-DevKitC-1** (with Octal PSRAM)
@@ -59,7 +59,7 @@ When a crying event is detected, the ESP32-S3 updates its device state on **ESP 
 
 ---
 
-## 🏗️ Software Architecture
+##  Software Architecture
 
 The firmware is organized into modular C++ classes inside `ESP32_Firmware/include/` and `ESP32_Firmware/src/`:
 
@@ -73,7 +73,7 @@ The firmware is organized into modular C++ classes inside `ESP32_Firmware/includ
 
 ---
 
-## 🚀 Getting Started
+##  Getting Started
 
 ### Prerequisites
 - **PlatformIO** (VS Code extension or CLI) with `espressif32@^8.0.0` (ESP-IDF framework)
@@ -98,7 +98,7 @@ The firmware is organized into modular C++ classes inside `ESP32_Firmware/includ
 
 ---
 
-## 📚 References
+##  References
 
 - [Edge Impulse C++ Inferencing SDK](https://github.com/edgeimpulse/inferencing-sdk-cpp)
 - [Edge Impulse Public Project: Baby-cry-detector](https://studio.edgeimpulse.com/public/92154/latest)

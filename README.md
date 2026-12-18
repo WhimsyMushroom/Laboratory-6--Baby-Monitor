@@ -12,6 +12,15 @@
 
 </div>
 
+**Authors:**  
+Miche Louie B. Acompañado  
+Shyane Novelle R. Canayan  
+Emmery Mendoza  
+
+**Program:** BS Computer Applications — Mindanao State University – Iligan Institute of Technology (MSU-IIT)  
+**Course:** BCA152 – Microcontrollers  
+**Instructor:** Asst. Prof. Paul Rodolf P. Castor, M.Sc.
+
 ---
 
 ##  Overview

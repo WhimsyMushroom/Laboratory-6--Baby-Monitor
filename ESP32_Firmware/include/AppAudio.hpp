@@ -5,25 +5,53 @@
 #include <mutex>
 #include <new>
 #include <cstdint>
+#include <atomic>
 
 #include "esp_log.h"
+#include "esp_heap_caps.h"
 #include "sdkconfig.h"
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
 #include "edge-impulse-sdk/classifier/ei_run_classifier.h"
+#ifndef BABY_MONITOR_CRYING_MIN_CONFIDENCE
+#define BABY_MONITOR_CRYING_MIN_CONFIDENCE 0.005f
+#endif
+#ifndef BABY_MONITOR_CRYING_MIN_MARGIN
+#define BABY_MONITOR_CRYING_MIN_MARGIN 0.0f
+#endif
+#ifndef BABY_MONITOR_CRYING_CONFIRMATIONS
+#define BABY_MONITOR_CRYING_CONFIRMATIONS 2
+#endif
+#ifndef BABY_MONITOR_NOT_CRYING_CONFIRMATIONS
+#define BABY_MONITOR_NOT_CRYING_CONFIRMATIONS 3
+#endif
 #include "esp_afe_config.h"
 #include "esp_afe_sr_iface.h"
 #include "esp_afe_sr_models.h"
 #include "inmp441.hpp"
+#include "AppEdgeImpulse.hpp"
+#include "BabyMonitorRules.hpp"
 
 namespace app
 {
     class AppAudio
     {
     private:
-        static constexpr int CRYING_IDX = 0;
+        static constexpr const char *CRYING_LABEL = "crying";
+        static constexpr float CRYING_MIN_CONFIDENCE = BABY_MONITOR_CRYING_MIN_CONFIDENCE;
+        static constexpr float CRYING_MIN_MARGIN = BABY_MONITOR_CRYING_MIN_MARGIN;
+        static constexpr uint8_t CRYING_CONFIRMATIONS = BABY_MONITOR_CRYING_CONFIRMATIONS;
+        static constexpr uint8_t NOT_CRYING_CONFIRMATIONS = BABY_MONITOR_NOT_CRYING_CONFIRMATIONS;
+        static constexpr size_t ACQUISITION_SAMPLES = 160000;
+        static constexpr size_t ACQUISITION_BUFFER_COUNT = 3;
+        int16_t *m_acquisition_buffers[ACQUISITION_BUFFER_COUNT] = {};
+        int16_t *m_acquisition_buffer = nullptr;
+        size_t m_acquisition_position = 0;
+        size_t m_acquisition_filled = 0;
+        std::atomic<int> m_save_request{0};
+        QueueHandle_t m_acquisition_free_queue = nullptr;
 
         static constexpr size_t MIC_BLOCK_SIZE = CONFIG_INMP441_BLOCK_SIZE;
         int32_t *m_mic_buffer = nullptr;
@@ -31,7 +59,6 @@ namespace app
         static constexpr int AUDIO_BUFFER_SIZE = 16000;
 
         float *m_audio_buffer = nullptr;
-        float *m_features = nullptr;
 
         int m_audio_buffer_ptr = 0;
         int m_samples_filled = 0;
@@ -43,26 +70,74 @@ namespace app
 
         std::function<void(bool)> m_crying_fn;
         bool m_crying = false;
+        uint8_t m_crying_votes = 0;
+        uint8_t m_not_crying_votes = 0;
+        AppEdgeImpulse m_edge_impulse;
+        std::atomic<uint32_t> m_upload_sequence{0};
+        TickType_t m_last_auto_upload_tick[2] = {};
+        bool m_auto_upload_queued[2] = {};
 
         static void feedTask(void *arg);
         static void detectTask(void *arg);
         static void actionTask(void *arg);
 
     public:
+        bool request_save(bool crying)
+        {
+            int expected = 0;
+            return m_save_request.compare_exchange_strong(expected, crying ? 1 : 2);
+        }
+
         bool init(std::function<void(bool)> f)
         {
             ESP_LOGI("AppAudio", "Initializing audio system...");
 
+            if (EI_CLASSIFIER_PROJECT_ID != 1192433)
+            {
+                ESP_LOGW(
+                    "AppAudio",
+                    "Embedded model project is %d, but the connected Edge Impulse project is 1192433. Export the current project model before deployment.",
+                    EI_CLASSIFIER_PROJECT_ID
+                );
+            }
+
+            m_edge_impulse.init();
+
             m_crying_fn = f;
             m_crying = false;
+            m_crying_votes = 0;
+            m_not_crying_votes = 0;
 
             m_audio_buffer = new (std::nothrow) float[AUDIO_BUFFER_SIZE]();
-            m_features = new (std::nothrow) float[AUDIO_BUFFER_SIZE]();
             m_mic_buffer = new (std::nothrow) int32_t[MIC_BLOCK_SIZE];
+            m_acquisition_free_queue = xQueueCreate(
+                ACQUISITION_BUFFER_COUNT - 1, sizeof(int16_t *));
+            if (m_acquisition_free_queue != nullptr)
+            {
+                for (size_t i = 0; i < ACQUISITION_BUFFER_COUNT; ++i)
+                {
+                    m_acquisition_buffers[i] = static_cast<int16_t *>(heap_caps_malloc(
+                        ACQUISITION_SAMPLES * sizeof(int16_t),
+                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+                    if (m_acquisition_buffers[i] == nullptr)
+                    {
+                        break;
+                    }
+                    if (i == 0)
+                    {
+                        m_acquisition_buffer = m_acquisition_buffers[i];
+                    }
+                    else
+                    {
+                        xQueueSend(m_acquisition_free_queue, &m_acquisition_buffers[i], 0);
+                    }
+                }
+            }
 
             if (m_audio_buffer == nullptr ||
-                m_features == nullptr ||
-                m_mic_buffer == nullptr)
+                m_mic_buffer == nullptr || m_acquisition_buffer == nullptr ||
+                m_acquisition_free_queue == nullptr ||
+                m_acquisition_buffers[1] == nullptr || m_acquisition_buffers[2] == nullptr)
             {
                 ESP_LOGE("AppAudio", "Audio buffer allocation failed.");
                 return false;
@@ -204,6 +279,57 @@ namespace app
 
             blocks_received++;
 
+            // Save the most recent ten seconds only when the operator supplies
+            // a label. Transfer ownership so capture never copies a full buffer.
+            const int request = obj->m_save_request.exchange(0);
+            if (request != 0)
+            {
+                const char *label = request == 1 ? "crying" : "noise";
+                int16_t *spare = nullptr;
+                bool queued = false;
+                if (obj->m_acquisition_filled == ACQUISITION_SAMPLES &&
+                    xQueueReceive(obj->m_acquisition_free_queue, &spare, 0) == pdTRUE)
+                {
+                    queued = obj->m_edge_impulse.upload_recording(
+                        obj->m_acquisition_buffer, ACQUISITION_SAMPLES, label,
+                        obj->m_upload_sequence++, obj->m_acquisition_free_queue,
+                        obj->m_acquisition_position);
+                    if (queued)
+                    {
+                        obj->m_acquisition_buffer = spare;
+                        obj->m_acquisition_position = 0;
+                        obj->m_acquisition_filled = 0;
+                    }
+                    else
+                    {
+                        xQueueSend(obj->m_acquisition_free_queue, &spare, 0);
+                    }
+                }
+                ESP_LOGI("AppAudio", "Save %s: %s", label,
+                    queued ? "queued" : "unavailable; check uploader and 10 s history");
+            }
+
+            // Edge Impulse's embedded spectrogram model consumes raw PCM. Keep
+            // its 1-second ring independent from the AFE output and 10-second
+            // acquisition buffers.
+            {
+                std::lock_guard<std::mutex> guard(obj->m_features_mutex);
+                for (size_t i = 0; i < MIC_BLOCK_SIZE; ++i)
+                {
+                    int32_t sample = obj->m_mic_buffer[i] >> 16;
+                    if (sample > 32767) sample = 32767;
+                    if (sample < -32768) sample = -32768;
+                    obj->m_audio_buffer[obj->m_audio_buffer_ptr] =
+                        static_cast<float>(static_cast<int16_t>(sample));
+                    obj->m_audio_buffer_ptr =
+                        (obj->m_audio_buffer_ptr + 1) % AUDIO_BUFFER_SIZE;
+                    if (obj->m_samples_filled < AUDIO_BUFFER_SIZE)
+                    {
+                        ++obj->m_samples_filled;
+                    }
+                }
+            }
+
             for (size_t i = 0; i < MIC_BLOCK_SIZE; ++i)
             {
                 int32_t sample = obj->m_mic_buffer[i] >> 16;
@@ -217,7 +343,16 @@ namespace app
 
                 absolute_sum += magnitude;
 
-                afe_buffer[buffer_index++] = static_cast<int16_t>(sample);
+                int32_t pcm_value = sample;
+                if (pcm_value > 32767) pcm_value = 32767;
+                if (pcm_value < -32768) pcm_value = -32768;
+                const int16_t pcm_sample = static_cast<int16_t>(pcm_value);
+                afe_buffer[buffer_index++] = pcm_sample;
+
+                obj->m_acquisition_buffer[obj->m_acquisition_position] = pcm_sample;
+                obj->m_acquisition_position = (obj->m_acquisition_position + 1) % ACQUISITION_SAMPLES;
+                if (obj->m_acquisition_filled < ACQUISITION_SAMPLES)
+                    ++obj->m_acquisition_filled;
 
                 if (buffer_index == audio_chunksize)
                 {
@@ -295,33 +430,8 @@ namespace app
                 continue;
             }
 
-            {
-                std::lock_guard<std::mutex> guard(obj->m_features_mutex);
-
-                for (int i = 0; i < afe_chunksize; ++i)
-                {
-                    obj->m_audio_buffer_ptr %= AUDIO_BUFFER_SIZE;
-
-                    obj->m_audio_buffer[obj->m_audio_buffer_ptr++] =
-                        static_cast<float>(res->data[i]);
-
-                    if (obj->m_samples_filled < AUDIO_BUFFER_SIZE)
-                    {
-                        obj->m_samples_filled++;
-                    }
-                }
-
-                if (obj->m_samples_filled >= AUDIO_BUFFER_SIZE)
-                {
-                    for (int i = 0; i < AUDIO_BUFFER_SIZE; ++i)
-                    {
-                        obj->m_features[i] =
-                            obj->m_audio_buffer[
-                                (obj->m_audio_buffer_ptr + i) % AUDIO_BUFFER_SIZE
-                            ];
-                    }
-                }
-            }
+            // The AFE stream remains serviced for the existing audio pipeline,
+            // while classification intentionally consumes the raw mic ring.
         }
     }
 
@@ -393,11 +503,11 @@ namespace app
 
                 if (obj->m_samples_filled >= MODEL_SAMPLE_COUNT)
                 {
-                    memcpy(
-                        features_snapshot,
-                        obj->m_features,
-                        MODEL_SAMPLE_COUNT * sizeof(float)
-                    );
+                    for (size_t i = 0; i < MODEL_SAMPLE_COUNT; ++i)
+                    {
+                        features_snapshot[i] = obj->m_audio_buffer[
+                            (obj->m_audio_buffer_ptr + i) % AUDIO_BUFFER_SIZE];
+                    }
 
                     buffer_ready = true;
                 }
@@ -416,6 +526,8 @@ namespace app
                 if (status == EI_IMPULSE_OK)
                 {
                     int result_idx = 0;
+                    int crying_idx = -1;
+                    int noise_idx = -1;
 
                     for (uint16_t i = 0; i < EI_CLASSIFIER_LABEL_COUNT; ++i)
                     {
@@ -425,6 +537,15 @@ namespace app
                             result.classification[i].label,
                             result.classification[i].value
                         );
+
+                        if (strcmp(result.classification[i].label, CRYING_LABEL) == 0)
+                        {
+                            crying_idx = static_cast<int>(i);
+                        }
+                        else if (strcmp(result.classification[i].label, "noise") == 0)
+                        {
+                            noise_idx = static_cast<int>(i);
+                        }
 
                         if (result.classification[i].value >
                             result.classification[result_idx].value)
@@ -440,7 +561,123 @@ namespace app
                         result.classification[result_idx].value
                     );
 
-                    bool crying_detected = (result_idx == CRYING_IDX);
+                    if (crying_idx < 0)
+                    {
+                        ESP_LOGE(
+                            "AppAudio",
+                            "Model does not contain the required '%s' label; ignoring prediction.",
+                            CRYING_LABEL
+                        );
+                        vTaskDelay(pdMS_TO_TICKS(1000));
+                        continue;
+                    }
+
+                    const float crying_score =
+                        result.classification[crying_idx].value;
+                    const float noise_score =
+                        noise_idx >= 0
+                            ? result.classification[noise_idx].value
+                            : 0.0f;
+
+                    // Match the previous live decision rule. Accept the top
+                    // class when it reaches the score floor.
+                    const bool crying_candidate =
+                        baby_monitor_rules::is_crying_candidate(
+                            result_idx, crying_idx, crying_score, CRYING_MIN_CONFIDENCE);
+
+                    ESP_LOGI("AppAudio", "Raw model scores: crying=%.4f, noise=%.4f",
+                        crying_score, noise_score);
+                    const float accepted_crying = crying_candidate ? crying_score : 0.0f;
+                    const float accepted_noise = result_idx == noise_idx &&
+                        noise_score >= CRYING_MIN_CONFIDENCE ? noise_score : 0.0f;
+                    ESP_LOGI("AppAudio", "Accepted prediction: crying = %.4f", accepted_crying);
+                    ESP_LOGI("AppAudio", "Accepted prediction: noise = %.4f", accepted_noise);
+
+                    ESP_LOGI(
+                        "AppAudio",
+                        "Decision: %s (crying=%.4f, noise=%.4f, threshold=%.3f)",
+                        crying_candidate ? "crying" : "noise",
+                        accepted_crying,
+                        accepted_noise,
+                        CRYING_MIN_CONFIDENCE
+                    );
+
+                    if (crying_candidate)
+                    {
+                        obj->m_not_crying_votes = 0;
+                        if (obj->m_crying_votes < CRYING_CONFIRMATIONS)
+                        {
+                            ++obj->m_crying_votes;
+                        }
+                    }
+                    else
+                    {
+                        obj->m_crying_votes = 0;
+                        if (obj->m_not_crying_votes < NOT_CRYING_CONFIRMATIONS)
+                        {
+                            ++obj->m_not_crying_votes;
+                        }
+                    }
+
+                    bool crying_detected = obj->m_crying;
+                    if (!obj->m_crying &&
+                        obj->m_crying_votes >= CRYING_CONFIRMATIONS)
+                    {
+                        crying_detected = true;
+                    }
+                    else if (obj->m_crying &&
+                             obj->m_not_crying_votes >= NOT_CRYING_CONFIRMATIONS)
+                    {
+                        crying_detected = false;
+                    }
+
+                    // Use the same per-window decision printed above. Keep separate
+                    // upload timers so noise cannot suppress a crying sample.
+                    const bool is_crying_upload = crying_candidate;
+                    const char *upload_label = is_crying_upload ? CRYING_LABEL : "noise";
+                    const size_t upload_index = is_crying_upload ? 0 : 1;
+                    const bool supported_label = is_crying_upload || result_idx == noise_idx;
+                    if (EDGE_IMPULSE_AUTO_UPLOAD_ENABLED && supported_label &&
+                        obj->m_edge_impulse.ready())
+                    {
+                        const TickType_t now = xTaskGetTickCount();
+                        const TickType_t interval = pdMS_TO_TICKS(EDGE_IMPULSE_UPLOAD_INTERVAL_MS);
+                        // Noise uploads can take longer than the cooldown. Leave
+                        // one spare buffer available for a crying window.
+                        if (baby_monitor_rules::can_queue_upload(
+                                !obj->m_auto_upload_queued[upload_index] ||
+                                    now - obj->m_last_auto_upload_tick[upload_index] >= interval,
+                                is_crying_upload,
+                                is_crying_upload ? 0 : uxQueueMessagesWaiting(obj->m_acquisition_free_queue)))
+                        {
+                            int16_t *spare = nullptr;
+                            if (xQueueReceive(obj->m_acquisition_free_queue, &spare, 0) == pdTRUE)
+                            {
+                                for (size_t i = 0; i < MODEL_SAMPLE_COUNT; ++i)
+                                    spare[i] = static_cast<int16_t>(features_snapshot[i]);
+
+                                if (obj->m_edge_impulse.upload_recording(
+                                        spare, MODEL_SAMPLE_COUNT, upload_label,
+                                        obj->m_upload_sequence.fetch_add(1),
+                                        obj->m_acquisition_free_queue, 0))
+                                {
+                                    obj->m_last_auto_upload_tick[upload_index] = now;
+                                    obj->m_auto_upload_queued[upload_index] = true;
+                                    ESP_LOGI("AppAudio", "Automatic 1-second %s sample queued (score=%.4f).",
+                                        upload_label, result.classification[result_idx].value);
+                                }
+                                else
+                                {
+                                    xQueueSend(obj->m_acquisition_free_queue, &spare, 0);
+                                    ESP_LOGW("AppAudio", "Sample could not be queued; will retry on the next prediction.");
+                                }
+                            }
+                            else
+                            {
+                                ESP_LOGW("AppAudio", "Sample waiting for a free upload buffer.");
+                            }
+                        }
+                    }
 
                     if (crying_detected != obj->m_crying)
                     {

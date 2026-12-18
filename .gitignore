@@ -19,3 +19,6 @@ __pycache__/
 # Operating system files
 .DS_Store
 Thumbs.db
+.pio
+.venv
+ESP32_Firmware/include/edge_impulse_secrets.h

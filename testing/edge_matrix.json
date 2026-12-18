@@ -1,0 +1,7 @@
+{
+  "source": "Edge Impulse Studio model testing, unoptimized float32, inspected 2026-12-18",
+  "url": "https://studio.edgeimpulse.com/studio/1192433/impulse/1/validation",
+  "labels": ["crying", "noise"],
+  "columns": ["crying", "noise", "uncertain"],
+  "counts": [[138, 0, 4], [1, 107, 6]]
+}

@@ -25,6 +25,7 @@ namespace app
         esp_rmaker_node_t *m_rmaker_node;
         esp_rmaker_device_t *m_device;
         esp_rmaker_param_t *m_cry_param;
+        esp_rmaker_param_t *m_sound_param;
 
     public:
         void init()
@@ -40,6 +41,14 @@ namespace app
             esp_rmaker_param_add_ui_type(m_cry_param, ESP_RMAKER_UI_TOGGLE);
             esp_rmaker_device_add_param(m_device, m_cry_param);
             esp_rmaker_device_assign_primary_param(m_device, m_cry_param);
+
+            m_sound_param = esp_rmaker_param_create(
+                "Detected sound",
+                "esp.param.string",
+                esp_rmaker_str("noise"),
+                PROP_FLAG_READ
+            );
+            esp_rmaker_device_add_param(m_device, m_sound_param);
 
             esp_rmaker_node_add_device(m_rmaker_node, m_device);
 
@@ -61,6 +70,10 @@ namespace app
         void update(bool state)
         {
             esp_rmaker_param_update_and_report(m_cry_param, esp_rmaker_bool(state));
+            esp_rmaker_param_update_and_report(
+                m_sound_param,
+                esp_rmaker_str(state ? "crying" : "noise")
+            );
             if (state)
             {
                 esp_rmaker_raise_alert("crying");

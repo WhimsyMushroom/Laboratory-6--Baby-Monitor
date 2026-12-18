@@ -1,0 +1,22 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Baby Monitor: Native unit tests",
+      "type": "shell",
+      "command": ".\\run-native-tests.cmd",
+      "options": { "cwd": "${workspaceFolder}/ESP32_Firmware" },
+      "problemMatcher": [],
+      "group": "test"
+    },
+    {
+      "label": "Baby Monitor: Statistical test",
+      "type": "process",
+      "command": "python",
+      "args": ["testing/statistical_test.py"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "group": "test"
+    }
+  ]
+}

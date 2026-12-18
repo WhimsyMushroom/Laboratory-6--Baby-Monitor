@@ -3,6 +3,8 @@
 #include "AppMem.hpp"
 #include "AppRmaker.hpp"
 
+void start_monitor_commands(bool (*callback)(bool));
+
 namespace
 {
     app::AppAudio app_audio;
@@ -31,6 +33,8 @@ extern "C" void app_main(void)
     {
         ESP_LOGE("app_main", "Audio initialization failed; audio tasks will not start.");
     }
+
+    start_monitor_commands(audio_ready ? +[](bool crying) { return app_audio.request_save(crying); } : nullptr);
 
     app_mem.monitor();
 }

@@ -1,0 +1,15 @@
+Baby Monitor statistical test
+Source: Edge Impulse Studio model testing, unoptimized float32, inspected 2026-12-18
+Reference: https://studio.edgeimpulse.com/studio/1192433/impulse/1/validation
+Outcomes: 256
+Accuracy: 95.70% (245/256)
+Accuracy 95% Wilson CI: 92.47%–97.58%
+Balanced accuracy: 95.52%
+crying: support=142, precision=99.28%, recall=97.18%, F1=98.22%
+  Recall 95% Wilson CI: 92.98%–98.90%
+noise: support=114, precision=100.00%, recall=93.86%, F1=96.83%
+  Recall 95% Wilson CI: 87.87%–96.99%
+One-sided exact binomial p (H0: accuracy = 0.5): 5.63606e-59
+Uncertain outcomes count as errors. Intervals and p assume independent outcomes.
+Related windows can make uncertainty look too small. Evaluate independent recordings
+to assess real-world performance. Studio results may differ from the flashed model.

@@ -421,7 +421,7 @@ dependencies:
   idf:
     source:
       type: idf
-    version: 5.5.6
+    version: 6.1.0
   sr_ringbuf:
     component_hash: 14df4b73207550bb4cf89ad79e00f1fd1c7391ec4ad5e8466753fcb7f0d0dc1b
     dependencies: []
@@ -450,4 +450,4 @@ direct_dependencies:
 - thewesdev/inmp441
 manifest_hash: 208bef8b754106f508b67fae0a45a43691ca5c597dfc03d87e774e0d1f7c7ba5
 target: esp32s3
-version: 2.0.0
+version: 3.0.0

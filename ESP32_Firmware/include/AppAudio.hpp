@@ -24,6 +24,7 @@ namespace app
     {
     private:
         static constexpr int CRYING_IDX = 0;
+        static constexpr float CRYING_THRESHOLD = 0.75f;
 
         static constexpr size_t MIC_BLOCK_SIZE = CONFIG_INMP441_BLOCK_SIZE;
         int32_t *m_mic_buffer = nullptr;
@@ -440,7 +441,9 @@ namespace app
                         result.classification[result_idx].value
                     );
 
-                    bool crying_detected = (result_idx == CRYING_IDX);
+                    bool crying_detected =
+                        (result_idx == CRYING_IDX) &&
+                        (result.classification[CRYING_IDX].value >= CRYING_THRESHOLD);
 
                     if (crying_detected != obj->m_crying)
                     {

@@ -20,7 +20,7 @@ Building the project required more than connecting a microphone. Audio capture, 
 
 The project objectives were to:
 
-1. Connect an INMP441 I²S microphone to an ESP32-S3.
+1. Connect an INMP441 IÂ²S microphone to an ESP32-S3.
 2. Capture and process microphone audio on the embedded device.
 3. Run an Edge Impulse audio-classification model locally.
 4. Connect the firmware to ESP RainMaker for device-state reporting and alerts.
@@ -33,33 +33,40 @@ The prototype consists of four main parts:
 
 | Part | Role in the project |
 | --- | --- |
-| INMP441 microphone | Captures digital audio and supplies it over I²S |
+| INMP441 microphone | Captures digital audio and supplies it over IÂ²S |
 | ESP32-S3 | Runs firmware, audio processing, and inference |
 | Edge Impulse model and SDK | Classifies audio locally on the device |
 | ESP RainMaker | Provides the connected device interface and reporting path |
 
 The firmware entry point initializes memory reporting, the application driver, RainMaker, and the audio component. It then checks whether audio initialization succeeded. If it did, the audio tasks are started; if not, the firmware logs an error and leaves audio processing stopped.
 
-This startup check helps keep the application’s behavior understandable: successful boot and successful audio initialization are separate conditions, and the latter is required before the device can perform audio classification.
+This startup check helps keep the applicationâ€™s behavior understandable: successful boot and successful audio initialization are separate conditions, and the latter is required before the device can perform audio classification.
 
 ## 4. Hardware and Connections
 
-The documented hardware target is an ESP32-S3-DevKitC-1 equipped with PSRAM and an INMP441 microphone. The project configuration specifies a 16 kHz microphone sample rate and an I²S block size of 512.
+The documented hardware target is an ESP32-S3-DevKitC-1 equipped with PSRAM and an INMP441 microphone. The project configuration specifies a 16 kHz microphone sample rate and an IÂ²S block size of 512.
 
 The configured microphone connections are:
 
 | INMP441 pin | ESP32-S3 pin | Signal |
 | --- | --- | --- |
-| SCK | GPIO 4 | I²S bit clock |
-| WS | GPIO 5 | I²S word select |
+| SCK | GPIO 4 | IÂ²S bit clock |
+| WS | GPIO 5 | IÂ²S word select |
 | SD | GPIO 6 | Microphone data |
 | L/R | GPIO 46 | Channel selection |
 | VDD | 3.3 V | Power |
 | GND | GND | Ground |
 
-The wiring was used as part of the real-hardware experiment. Correct power, common ground, and I²S signal connections are essential: an incorrectly wired microphone can prevent audio initialization or produce unusable input even when the firmware itself builds.
+The wiring was used as part of the real-hardware experiment. Correct power, common ground, and IÂ²S signal connections are essential: an incorrectly wired microphone can prevent audio initialization or produce unusable input even when the firmware itself builds.
 
 The board and pin assignments should be checked against the exact hardware revision before reproducing the experiment. ESP32-S3 development boards can differ in module and memory configuration.
+
+
+### Hardware Setup Photograph
+
+The photograph shows the physical ESP32 development board and connected hardware components.
+
+![Hardware Setup](images/hardware.jpg)
 
 ## 5. Software and Model
 
@@ -84,8 +91,8 @@ Dependency versions can affect whether another machine reproduces the original b
 
 During normal operation, the project follows this sequence:
 
-1. The microphone captures sound and sends digital samples to the ESP32-S3 over I²S.
-2. The firmware’s audio component prepares the captured data for inference.
+1. The microphone captures sound and sends digital samples to the ESP32-S3 over IÂ²S.
+2. The firmwareâ€™s audio component prepares the captured data for inference.
 3. The Edge Impulse model processes the audio on the ESP32-S3.
 4. The application receives the classification result and determines whether the crying state has changed.
 5. The RainMaker component reports the device state and uses the configured alert path.
@@ -94,11 +101,18 @@ The key feature of the experiment is that classification takes place locally on 
 
 ## 7. Memory and Configuration Considerations
 
-Audio capture and machine-learning inference place demands on the memory available to a microcontroller. The supplied ESP-IDF configuration enables octal PSRAM and PSRAM-backed allocation. The project’s partition table also reserves space for the application and model data.
+Audio capture and machine-learning inference place demands on the memory available to a microcontroller. The supplied ESP-IDF configuration enables octal PSRAM and PSRAM-backed allocation. The projectâ€™s partition table also reserves space for the application and model data.
 
 These settings are relevant to the system design because audio buffers and inference workloads can compete with networking and other firmware components for memory. The project includes memory-reporting functionality, which can help observe memory availability during startup and operation.
 
-For this experiment, the board was configured and used with the firmware’s expected memory setup. The system completed its intended operation during the hardware experiments. No numerical heap or PSRAM measurements are included in this report because those values were not provided.
+For this experiment, the board was configured and used with the firmwareâ€™s expected memory setup. The system completed its intended operation during the hardware experiments. No numerical heap or PSRAM measurements are included in this report because those values were not provided.
+
+
+### Edge Impulse Model Testing Evidence
+
+The Edge Impulse screenshot displays 91.80% accuracy. The displayed AUC, weighted precision, weighted recall, and weighted F1 score are each 0.98.
+
+![Edge Impulse Testing](images/edgeimpulse.jpg)
 
 ## 8. Experimental Procedure
 
@@ -106,7 +120,7 @@ The experiment was carried out using the physical ESP32-S3 and microphone hardwa
 
 ### 8.1 Firmware preparation
 
-The firmware was built from the `ESP32_Firmware/` directory using the project’s PlatformIO configuration. The application was then uploaded to the connected ESP32-S3 board. A serial monitor was used to observe startup and operation.
+The firmware was built from the `ESP32_Firmware/` directory using the projectâ€™s PlatformIO configuration. The application was then uploaded to the connected ESP32-S3 board. A serial monitor was used to observe startup and operation.
 
 ### 8.2 Hardware setup
 
@@ -114,17 +128,17 @@ The INMP441 microphone was connected to the board according to the project pin c
 
 ### 8.3 Device connection
 
-The device’s network and RainMaker setup were completed so the application could use its cloud-connected reporting path. This allowed the experiment to cover the complete intended workflow rather than only checking whether the model code compiled.
+The deviceâ€™s network and RainMaker setup were completed so the application could use its cloud-connected reporting path. This allowed the experiment to cover the complete intended workflow rather than only checking whether the model code compiled.
 
 ### 8.4 Functional exercise
 
 The working device was exercised with audio input to observe its detection and reporting behavior. The experiment focused on confirming that the device captured sound, performed its local classification task, and reported the resulting state through the connected application.
 
-The available project notes do not specify a formal test-set size, a fixed series of audio clips, or controlled acoustic conditions. Accordingly, this report records functional completion, not a statistical evaluation of model performance.
+The Edge Impulse model-testing screenshot displays 91.80% accuracy and 0.98 for AUC, weighted average precision, weighted average recall, and weighted average F1 score. The screenshot does not specify the test-set size or controlled acoustic conditions.
 
 ## 9. Results
 
-The system was tested on real hardware and worked as intended for the project’s demonstration. The complete functional path was exercised: microphone audio was processed on the ESP32-S3, the model performed local classification, and the resulting crying state was reported through the RainMaker-connected system.
+The system was tested on real hardware and worked as intended for the projectâ€™s demonstration. The complete functional path was exercised: microphone audio was processed on the ESP32-S3, the model performed local classification, and the resulting crying state was reported through the RainMaker-connected system.
 
 This confirms that the major project components were successfully integrated on the target hardware:
 
@@ -133,7 +147,14 @@ This confirms that the major project components were successfully integrated on 
 - The on-device inference workflow performed its intended classification task.
 - The RainMaker reporting path was used to communicate the detected state.
 
-The experiments established functional operation, but the results recorded for this report are qualitative. No measured classification accuracy, false-positive rate, false-negative rate, inference latency, notification delivery time, or long-duration stability figure was available to include.
+The experiments established functional operation, but the results recorded for this report are qualitative. The Edge Impulse screenshot displays 91.80% model-testing accuracy, with 0.98 for AUC, weighted precision, weighted recall, and weighted F1. The native unit-test screenshot separately shows 11 passing test cases. No measured field false-positive rate, false-negative rate, inference latency, notification delivery time, or long-duration stability figure was available.
+
+
+### Native Unit-Test Evidence
+
+The native testing results show that all 11 test cases passed successfully.
+
+![Native Unit Test Results](images/unit-test.jpg)
 
 ## 10. Discussion
 
@@ -143,7 +164,7 @@ Local inference also gives the project a clear division of responsibilities. The
 
 The result should still be understood in context. Functional operation does not automatically establish how accurately the model recognizes crying in different rooms or how consistently notifications arrive under varied network conditions. Background noise, microphone placement, room acoustics, and the character of the audio can all affect a sound classifier. A more formal evaluation would test labeled audio samples under controlled conditions and record both correct and incorrect predictions.
 
-Future experiments could extend the current work by recording a defined test set, measuring the classifier’s results, tracking available internal RAM and PSRAM during operation, and measuring the delay between a detected state change and the RainMaker update. Long-duration operation and changes in Wi-Fi conditions would also help characterize how the complete prototype behaves over time.
+Future experiments could extend the current work by recording a defined test set, measuring the classifierâ€™s results, tracking available internal RAM and PSRAM during operation, and measuring the delay between a detected state change and the RainMaker update. Long-duration operation and changes in Wi-Fi conditions would also help characterize how the complete prototype behaves over time.
 
 ## 11. Limitations and Responsible Use
 

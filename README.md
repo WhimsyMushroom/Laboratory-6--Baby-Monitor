@@ -13,12 +13,12 @@
 </div>
 
 **Authors:**  
-Miche Louie B. Acompañado  
+Miche Louie B. AcompaÃ±ado  
 Shyane Novelle R. Canayan  
 Emmery Mendoza  
 
-**Program:** BS Computer Applications — Mindanao State University – Iligan Institute of Technology (MSU-IIT)  
-**Course:** BCA152 – Microcontrollers  
+**Program:** BS Computer Applications â€” Mindanao State University â€“ Iligan Institute of Technology (MSU-IIT)  
+**Course:** BCA152 â€“ Microcontrollers  
 **Instructor:** Asst. Prof. Paul Rodolf P. Castor, M.Sc.
 
 ---
@@ -33,7 +33,7 @@ When a crying event is detected, the ESP32-S3 updates its device state on **ESP 
 
 ##  Key Features
 
-- **On-Device TinyML Inference**: Real-time 16 kHz audio classification (`crying` vs. `noise`) using an Edge Impulse quantized (`int8`) model—no cloud audio streaming required.
+- **On-Device TinyML Inference**: Real-time 16 kHz audio classification (`crying` vs. `noise`) using an Edge Impulse quantized (`int8`) modelâ€”no cloud audio streaming required.
 - **Audio Front-End (AFE) Pre-processing**: Uses `ESP-SkaiNet` (`AFE_TYPE_VC`, `AFE_MODE_LOW_COST`) for noise suppression and normalization.
 - **PSRAM Memory Optimization**: Moves large 64 KB audio/feature buffers (`m_audio_buffer`, `m_features`) to external **Octal SPIRAM** (`CONFIG_SPIRAM_USE_MALLOC=y`) while keeping the I2S feed task in internal RAM for stability.
 - **ESP RainMaker Cloud Integration**:
@@ -51,7 +51,7 @@ When a crying event is detected, the ESP32-S3 updates its device state on **ESP 
 - **INMP441** Omnidirectional I2S MEMS Microphone
 - Jumper wires & breadboard
 
-### Pinout (INMP441 → ESP32-S3)
+### Pinout (INMP441 â†’ ESP32-S3)
 | INMP441 Pin | ESP32-S3 GPIO | Description |
 | :--- | :--- | :--- |
 | `SCK` (BCLK) | `GPIO 4` | I2S Bit Clock (`CONFIG_INMP441_SCK_PIN`) |
@@ -67,6 +67,27 @@ When a crying event is detected, the ESP32-S3 updates its device state on **ESP 
 </div>
 
 ---
+
+
+## Project Evidence
+
+### Edge Impulse Model Testing
+
+The Edge Impulse model testing results display 91.80% accuracy.
+
+![Edge Impulse Results](images/edgeimpulse.jpg)
+
+### Hardware Implementation
+
+Physical ESP32 development board and sensor connections.
+
+![Hardware Setup](images/hardware.jpg)
+
+### Unit Testing
+
+All 11 native unit test cases passed.
+
+![Unit Test Results](images/unit-test.jpg)
 
 ##  Software Architecture
 

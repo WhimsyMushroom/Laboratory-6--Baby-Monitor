@@ -1,66 +1,167 @@
-# Laboratory Report: Smart IoT Baby Monitor Using ESP32-S3, Edge Impulse, and ESP RainMaker
+# Laboratory Report: ESP32-S3 Baby Cry Detection with Edge AI and ESP RainMaker
 
-## 1. Objectives
-1. Develop an on-device Machine Learning (TinyML) audio classification system on the **ESP32-S3** to detect baby-crying events in real time.
-2. Interface an **INMP441 I2S MEMS microphone** with the **ESP-SkaiNet Audio Front-End (AFE)** for 16 kHz audio capture and noise suppression.
-3. Integrate **Edge Impulse**'s C++ SDK (`tflite-model` and `model-parameters`) into an ESP-IDF / PlatformIO firmware project.
-4. Connect the device to **ESP RainMaker** to provision Wi-Fi via BLE/QR code, report device state, and send mobile push notifications when crying is detected.
-5. Manage internal RAM and external **Octal SPIRAM (PSRAM)** effectively to prevent heap exhaustion during concurrent audio processing, ML inference, and Wi-Fi/MQTT communication.
+## Abstract
 
----
+This laboratory project developed and tested an embedded audio-monitoring prototype using an ESP32-S3, an INMP441 digital microphone, an Edge Impulse audio-classification model, and ESP RainMaker. The device captures sound locally, classifies it on the microcontroller, and reports the detected crying state through its cloud-connected interface.
 
-## 2. Technical Requirements & Hardware Setup
-- **Microcontroller**: ESP32-S3-DevKitC-1 (with Octal PSRAM enabled)
-- **Audio Sensor**: INMP441 Omnidirectional I2S MEMS Microphone
-- **Software & Platforms**:
-  - **PlatformIO** (`espressif32@^8.0.0`, `framework = espidf`)
-  - **Edge Impulse** (for training, quantizing, and exporting the `int8` C++ library)
-  - **ESP RainMaker** (Cloud platform & mobile app for Android/iOS)
-  - **Amazon Alexa** (Optional voice assistant routine integration)
+The system was assembled and exercised on real hardware. During the experiments, it performed the intended end-to-end task: audio was captured by the microphone, processed by the ESP32-S3, classified by the on-device model, and reflected through the RainMaker reporting path. The work demonstrated how sensor input, TinyML inference, device firmware, memory configuration, and an IoT service can be combined in one embedded system.
 
-### Hardware Connections (INMP441 to ESP32-S3)
-- `SCK` → `GPIO 4`
-- `WS` → `GPIO 5`
-- `SD` → `GPIO 6`
-- `L/R` → `GPIO 46`
-- `VDD` → `3.3V`, `GND` → `GND`
+The prototype is an educational demonstration. It is not a certified baby monitor or a substitute for adult supervision. This report records the successful functional outcome without claiming numerical accuracy, latency, or reliability measurements that were not recorded.
 
----
+## 1. Introduction
 
-## 3. System Architecture
-The system consists of three main layers:
-1. **Audio Acquisition & Pre-processing (`AppAudio` + `ESP-SkaiNet`)**:
-   - Captures 16 kHz, 32-bit I2S audio samples from the INMP441 (`MIC_BLOCK_SIZE = 512`), shifts them to 16-bit PCM, and feeds them into the ESP-SkaiNet Voice Communication AFE (`AFE_TYPE_VC`, `AFE_MODE_LOW_COST`).
-   - Stores 16,000 normalized samples (1 second of audio) in a circular buffer (`m_audio_buffer`) and flattens them into `m_features` under a `std::mutex`.
-2. **TinyML Inference (`Edge Impulse SDK`)**:
-   - `actionTask` runs `run_classifier()` every 1,000 ms on the 16,000-sample window.
-   - Compares the output probabilities for `crying` (index `0`) and `noise` (index `1`).
-   - Triggers a state-change callback whenever `crying_detected != m_crying`.
-3. **Cloud & Notification (`AppRmaker` + `AppDriver`)**:
-   - `AppDriver` initializes NVS flash and starts `app_network` for BLE/QR-code Wi-Fi provisioning.
-   - `AppRmaker` registers a RainMaker node (`Baby node`), a `Cry sensor` device, and a read-only `Baby crying` toggle parameter.
-   - When crying is detected, `esp_rmaker_param_update_and_report()` updates the cloud state and `esp_rmaker_raise_alert("crying")` sends a push notification to the user's phone.
+Many IoT devices send sensor data to a cloud service for analysis. That approach can require a continuous network connection and may involve transmitting more data than an application needs. Edge computing offers another option: process sensor data on the device and send a smaller result, such as a classification or state change, over the network.
 
----
+This project applies that idea to audio. An INMP441 microphone provides digital audio to an ESP32-S3. Firmware prepares the audio for an Edge Impulse model, which runs locally. When the device detects a change in crying state, the application can report it through ESP RainMaker.
 
-## 4. Memory Management Strategy
-Running ESP-SkaiNet AFE, Edge Impulse TFLite Micro, and ESP RainMaker (Wi-Fi + MQTT + TLS) simultaneously exceeds the ESP32-S3's internal SRAM. To solve this:
-- **SPIRAM `malloc()`**: `CONFIG_SPIRAM_USE_MALLOC=y` and `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024` are enabled in `sdkconfig.esp32-s3`, automatically placing allocations larger than 1 KB (such as `m_audio_buffer` and `m_features`, 64 KB each) into external PSRAM.
-- **Task Placement**: `feedTask` (8 KB stack) is pinned to Core 0, while `detectTask` (4 KB) and `actionTask` (4 KB) are pinned to Core 1.
-- **Heap Monitoring (`AppMem`)**: Logs free/total internal RAM and SPIRAM at startup and every 5 seconds via `esp_timer`.
+Building the project required more than connecting a microphone. Audio capture, model inference, available memory, firmware dependencies, Wi-Fi provisioning, and cloud reporting all had to work together. Testing on the physical board was therefore an important part of determining whether the complete system behaved as intended.
 
----
+## 2. Objectives
 
-## 5. Testing & Expected Results
-1. **Build & Flash**: Compile and upload `ESP32_Firmware` using PlatformIO (`pio run --target upload`).
-2. **Provisioning**: Open the serial monitor (`115200` baud), scan the printed QR code with the **ESP RainMaker** app, and connect the ESP32-S3 to Wi-Fi.
-3. **Verification**:
-   - Confirm `Cry sensor` appears in the ESP RainMaker app.
-   - Play a baby-crying audio clip near the INMP441 microphone.
-   - **Serial Output**: Logs show `Top prediction: crying (...)`, `Crying state changed: DETECTED`, and `Reporting alert: {"esp.alert.str":"crying"}`.
-   - **Mobile App**: A push notification (`crying`) appears on the mobile device and is recorded under `Settings/Notifications`.
+The project objectives were to:
 
----
+1. Connect an INMP441 I²S microphone to an ESP32-S3.
+2. Capture and process microphone audio on the embedded device.
+3. Run an Edge Impulse audio-classification model locally.
+4. Connect the firmware to ESP RainMaker for device-state reporting and alerts.
+5. Configure the ESP32-S3 project to use its available PSRAM for a memory-intensive workload.
+6. Test the complete system on real hardware and confirm that it performs its intended function.
 
-## 6. Conclusion
-This laboratory demonstrates the end-to-end integration of **Edge AI** and **Cloud IoT** on a resource-constrained microcontroller. By offloading audio classification to the ESP32-S3 using Edge Impulse and leveraging external PSRAM for large buffers, the system achieves low-latency, privacy-preserving baby-cry detection with reliable cloud alerting via ESP RainMaker.
+## 3. System Overview
+
+The prototype consists of four main parts:
+
+| Part | Role in the project |
+| --- | --- |
+| INMP441 microphone | Captures digital audio and supplies it over I²S |
+| ESP32-S3 | Runs firmware, audio processing, and inference |
+| Edge Impulse model and SDK | Classifies audio locally on the device |
+| ESP RainMaker | Provides the connected device interface and reporting path |
+
+The firmware entry point initializes memory reporting, the application driver, RainMaker, and the audio component. It then checks whether audio initialization succeeded. If it did, the audio tasks are started; if not, the firmware logs an error and leaves audio processing stopped.
+
+This startup check helps keep the application’s behavior understandable: successful boot and successful audio initialization are separate conditions, and the latter is required before the device can perform audio classification.
+
+## 4. Hardware and Connections
+
+The documented hardware target is an ESP32-S3-DevKitC-1 equipped with PSRAM and an INMP441 microphone. The project configuration specifies a 16 kHz microphone sample rate and an I²S block size of 512.
+
+The configured microphone connections are:
+
+| INMP441 pin | ESP32-S3 pin | Signal |
+| --- | --- | --- |
+| SCK | GPIO 4 | I²S bit clock |
+| WS | GPIO 5 | I²S word select |
+| SD | GPIO 6 | Microphone data |
+| L/R | GPIO 46 | Channel selection |
+| VDD | 3.3 V | Power |
+| GND | GND | Ground |
+
+The wiring was used as part of the real-hardware experiment. Correct power, common ground, and I²S signal connections are essential: an incorrectly wired microphone can prevent audio initialization or produce unusable input even when the firmware itself builds.
+
+The board and pin assignments should be checked against the exact hardware revision before reproducing the experiment. ESP32-S3 development boards can differ in module and memory configuration.
+
+## 5. Software and Model
+
+The firmware project is located in `ESP32_Firmware/`. It uses PlatformIO with the ESP-IDF framework and selects the ESP32-S3 DevKitC-1 target.
+
+The repository contains:
+
+- Application firmware and component configuration
+- ESP-IDF dependency declarations and a dependency lock file
+- A custom partition table
+- ESP-IDF default configuration, including PSRAM and microphone settings
+- Edge Impulse SDK source files
+- Generated model files in `tflite-model/`
+- Model metadata and parameters in `model-parameters/`
+- A backup firmware project in `ESP32_Firmware_BACKUP/`
+
+The firmware dependency manifest includes the audio and device components used by the application, including ESP-SR-related components, RainMaker, and an INMP441 driver. The model and inference SDK are included in the repository so that the firmware project can compile them as part of the ESP-IDF component build.
+
+Dependency versions can affect whether another machine reproduces the original build exactly. For repeatable work, keep the dependency lock file and note the PlatformIO, ESP-IDF, and component versions used for each build.
+
+## 6. Intended Operation
+
+During normal operation, the project follows this sequence:
+
+1. The microphone captures sound and sends digital samples to the ESP32-S3 over I²S.
+2. The firmware’s audio component prepares the captured data for inference.
+3. The Edge Impulse model processes the audio on the ESP32-S3.
+4. The application receives the classification result and determines whether the crying state has changed.
+5. The RainMaker component reports the device state and uses the configured alert path.
+
+The key feature of the experiment is that classification takes place locally on the ESP32-S3. RainMaker is used for device connectivity and reporting; it is not required to receive raw audio in order for the local inference step to run.
+
+## 7. Memory and Configuration Considerations
+
+Audio capture and machine-learning inference place demands on the memory available to a microcontroller. The supplied ESP-IDF configuration enables octal PSRAM and PSRAM-backed allocation. The project’s partition table also reserves space for the application and model data.
+
+These settings are relevant to the system design because audio buffers and inference workloads can compete with networking and other firmware components for memory. The project includes memory-reporting functionality, which can help observe memory availability during startup and operation.
+
+For this experiment, the board was configured and used with the firmware’s expected memory setup. The system completed its intended operation during the hardware experiments. No numerical heap or PSRAM measurements are included in this report because those values were not provided.
+
+## 8. Experimental Procedure
+
+The experiment was carried out using the physical ESP32-S3 and microphone hardware.
+
+### 8.1 Firmware preparation
+
+The firmware was built from the `ESP32_Firmware/` directory using the project’s PlatformIO configuration. The application was then uploaded to the connected ESP32-S3 board. A serial monitor was used to observe startup and operation.
+
+### 8.2 Hardware setup
+
+The INMP441 microphone was connected to the board according to the project pin configuration. The board was powered and connected to the development computer so the firmware could be flashed and observed.
+
+### 8.3 Device connection
+
+The device’s network and RainMaker setup were completed so the application could use its cloud-connected reporting path. This allowed the experiment to cover the complete intended workflow rather than only checking whether the model code compiled.
+
+### 8.4 Functional exercise
+
+The working device was exercised with audio input to observe its detection and reporting behavior. The experiment focused on confirming that the device captured sound, performed its local classification task, and reported the resulting state through the connected application.
+
+The available project notes do not specify a formal test-set size, a fixed series of audio clips, or controlled acoustic conditions. Accordingly, this report records functional completion, not a statistical evaluation of model performance.
+
+## 9. Results
+
+The system was tested on real hardware and worked as intended for the project’s demonstration. The complete functional path was exercised: microphone audio was processed on the ESP32-S3, the model performed local classification, and the resulting crying state was reported through the RainMaker-connected system.
+
+This confirms that the major project components were successfully integrated on the target hardware:
+
+- The ESP32-S3 firmware started and operated on the physical board.
+- The microphone and audio path supplied input for the application.
+- The on-device inference workflow performed its intended classification task.
+- The RainMaker reporting path was used to communicate the detected state.
+
+The experiments established functional operation, but the results recorded for this report are qualitative. No measured classification accuracy, false-positive rate, false-negative rate, inference latency, notification delivery time, or long-duration stability figure was available to include.
+
+## 10. Discussion
+
+The experiment demonstrates the practical value of testing an embedded AI system as a complete device. A successful model export or firmware build would not, on its own, prove that the microphone wiring, audio configuration, memory setup, inference code, and cloud reporting all work together. The real-hardware experiment confirmed that the integrated system could perform its intended task.
+
+Local inference also gives the project a clear division of responsibilities. The microcontroller processes the audio and derives a compact result, while RainMaker provides connectivity and state reporting. This is a useful pattern for embedded applications where a device needs to respond to sensor data without treating the cloud as the only place where analysis can occur.
+
+The result should still be understood in context. Functional operation does not automatically establish how accurately the model recognizes crying in different rooms or how consistently notifications arrive under varied network conditions. Background noise, microphone placement, room acoustics, and the character of the audio can all affect a sound classifier. A more formal evaluation would test labeled audio samples under controlled conditions and record both correct and incorrect predictions.
+
+Future experiments could extend the current work by recording a defined test set, measuring the classifier’s results, tracking available internal RAM and PSRAM during operation, and measuring the delay between a detected state change and the RainMaker update. Long-duration operation and changes in Wi-Fi conditions would also help characterize how the complete prototype behaves over time.
+
+## 11. Limitations and Responsible Use
+
+This project is an educational prototype. It is not a medical device, a certified baby monitor, or a safety-critical alarm. A model prediction can be wrong, and an internet-connected alert can be delayed or unavailable.
+
+The device must not be used as the sole means of monitoring or protecting a child. It does not replace adult supervision or certified equipment designed for that purpose.
+
+## 12. Conclusion
+
+The laboratory project successfully brought together an ESP32-S3, an INMP441 microphone, an Edge Impulse model, and ESP RainMaker in a working hardware prototype. The device performed its intended audio-classification and reporting workflow during the experiments.
+
+The project provided practical experience with embedded audio capture, local machine-learning inference, memory configuration, firmware dependencies, and IoT connectivity. The next step for a more quantitative report would be to record repeatable test conditions and measurements, especially for classification quality, resource use, and alert timing.
+
+## References
+
+- [ESP32-S3 product information](https://www.espressif.com/en/products/socs/esp32-s3)
+- [PlatformIO](https://platformio.org/)
+- [ESP RainMaker](https://rainmaker.espressif.com/)
+- [Edge Impulse](https://edgeimpulse.com/)
+- [INMP441 component page](https://components.espressif.com/components/thewesdev/inmp441?language=en)
+- [INMP441 overview](https://components101.com/modules/inmp441-mems-omnidirectional-microphone)

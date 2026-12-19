@@ -89,6 +89,27 @@ All 11 native unit test cases passed.
 
 ![Unit Test Results](images/unit-test.jpg)
 
+
+## Project Evidence
+
+### Edge Impulse Model Testing
+
+The model testing results display 91.80% accuracy.
+
+![Edge Impulse Results](images/edgeimpulse.jpg)
+
+### Hardware Implementation
+
+Physical ESP32 development board and microphone connections.
+
+![Hardware Setup](images/hardware.jpg)
+
+### Unit Testing
+
+All 11 native unit test cases passed.
+
+![Unit Test Results](images/unit-test.jpg)
+
 ##  Software Architecture
 
 The firmware is organized into modular C++ classes inside `ESP32_Firmware/include/` and `ESP32_Firmware/src/`:
